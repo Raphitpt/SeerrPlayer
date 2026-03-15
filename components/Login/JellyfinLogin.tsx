@@ -3,7 +3,11 @@ import TextInput from '@app/components/Common/TextInput';
 import ThemedText from '@app/components/Common/ThemedText';
 import useServerUrl from '@app/hooks/useServerUrl';
 import useSettings from '@app/hooks/useSettings';
+import store from '@app/store';
+import { setJellyfinCredentials } from '@app/store/jellyfinSlice';
 import getSeerrMessages from '@app/utils/getSeerrMessages';
+import JellyAPI, { JELLYFIN_ASYNC_STORAGE_KEY } from '@app/utils/jellyfin';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ArrowLeftOnRectangle } from '@nandorojo/heroicons/24/outline';
 import { ApiErrorCode } from '@server/constants/error';
 import { MediaServerType, ServerType } from '@server/constants/server';
@@ -66,6 +70,33 @@ const JellyfinLogin: React.FC<JellyfinLoginProps> = ({
               password: values.password,
               email: values.username,
             });
+
+            // After successful Seerr authentication, also authenticate directly
+            // with the Jellyfin/Emby server to obtain an access token for
+            // in-app playback and deep-linking features.
+            if (baseUrl) {
+              try {
+                const jellyApi = new JellyAPI();
+                const jellyResult = await jellyApi.login(
+                  baseUrl,
+                  values.username,
+                  values.password
+                );
+                const credentials = {
+                  serverUrl: baseUrl,
+                  userId: jellyResult.Id,
+                  accessToken: jellyResult.AccessToken,
+                };
+                store.dispatch(setJellyfinCredentials(credentials));
+                await AsyncStorage.setItem(
+                  JELLYFIN_ASYNC_STORAGE_KEY,
+                  JSON.stringify(credentials)
+                );
+              } catch {
+                // Direct Jellyfin auth failure is non-fatal: the user is still
+                // logged into Seerr. Playback deep-linking won't be available.
+              }
+            }
           } catch (e) {
             let errorMessage = null;
             switch (e?.response?.data?.message) {

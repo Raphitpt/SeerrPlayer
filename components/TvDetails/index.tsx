@@ -24,6 +24,7 @@ import Slider from '@app/components/Slider';
 import StatusBadge from '@app/components/StatusBadge';
 import Season from '@app/components/TvDetails/Season';
 import useDeepLinks from '@app/hooks/useDeepLinks';
+import useJellyfinPlayback from '@app/hooks/useJellyfinPlayback';
 import useLocale from '@app/hooks/useLocale';
 import useSettings from '@app/hooks/useSettings';
 import { Permission, UserType, useUser } from '@app/hooks/useUser';
@@ -130,6 +131,8 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
     iOSPlexUrl4k: data?.mediaInfo?.iOSPlexUrl4k,
   });
 
+  const { openInJellyfin, isJellyfinServer } = useJellyfinPlayback();
+
   if (!data && !error) {
     return (
       <View className="flex h-full items-center justify-center">
@@ -154,6 +157,11 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
       text: getAvailableMediaServerName(),
       url: plexUrl,
       svg: <Play color="#ffffff" />,
+      // For Jellyfin/Emby servers use the dedicated handler which tries the
+      // native app deep link before falling back to the browser.
+      ...(isJellyfinServer && {
+        onPress: () => openInJellyfin(plexUrl),
+      }),
     });
   }
 
@@ -168,6 +176,9 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
       text: getAvalaible4kMediaServerName(),
       url: plexUrl4k,
       svg: <Play color="#ffffff" />,
+      ...(isJellyfinServer && {
+        onPress: () => openInJellyfin(plexUrl4k),
+      }),
     });
   }
 

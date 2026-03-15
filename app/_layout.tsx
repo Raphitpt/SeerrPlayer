@@ -8,7 +8,12 @@ import useSettings from '@app/hooks/useSettings';
 import { useUser } from '@app/hooks/useUser';
 import store from '@app/store';
 import { setServerUrl } from '@app/store/appSettingsSlice';
+import {
+  setJellyfinCredentials,
+  type JellyfinCredentials,
+} from '@app/store/jellyfinSlice';
 import { setSettings } from '@app/store/serverSettingsSlice';
+import { JELLYFIN_ASYNC_STORAGE_KEY } from '@app/utils/jellyfin';
 import '@app/utils/interceptCsrfToken';
 import { getServerSettings } from '@app/utils/serverSettings';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -218,9 +223,22 @@ function RootLayoutWithIntl() {
   const [asyncStorageLoaded, setAsyncStorageLoaded] = useState(false);
 
   useEffect(() => {
-    Promise.all([AsyncStorage.getItem('server-url')]).then(([serverUrl]) => {
+    Promise.all([
+      AsyncStorage.getItem('server-url'),
+      AsyncStorage.getItem(JELLYFIN_ASYNC_STORAGE_KEY),
+    ]).then(([serverUrl, jellyfinRaw]) => {
       if (serverUrl) {
         dispatch(setServerUrl(serverUrl));
+      }
+      if (jellyfinRaw) {
+        try {
+          const credentials = JSON.parse(jellyfinRaw) as JellyfinCredentials;
+          if (credentials.serverUrl && credentials.userId && credentials.accessToken) {
+            dispatch(setJellyfinCredentials(credentials));
+          }
+        } catch {
+          // Ignore malformed stored credentials
+        }
       }
       setAsyncStorageLoaded(true);
     });

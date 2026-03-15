@@ -10,6 +10,12 @@ export interface PlayButtonLink {
   text: string;
   url: string;
   svg: React.ReactNode;
+  /**
+   * Optional custom press handler. When provided, the button fires this
+   * callback instead of opening `url` directly. Useful for async flows
+   * such as Jellyfin deep-link resolution.
+   */
+  onPress?: () => void;
 }
 
 const PlayButton = ({ links }: PlayButtonProps) => {
@@ -17,18 +23,21 @@ const PlayButton = ({ links }: PlayButtonProps) => {
     return null;
   }
 
+  const primary = links[0];
+
   return (
     <ButtonWithDropdown
-      as="link"
+      as={primary.onPress ? 'button' : 'link'}
       buttonType="ghost"
       text={
         <>
-          {links[0].svg}
-          <ThemedText>{links[0].text}</ThemedText>
+          {primary.svg}
+          <ThemedText>{primary.text}</ThemedText>
         </>
       }
-      href={links[0].url}
-      target="_blank"
+      {...(primary.onPress
+        ? { onPress: primary.onPress }
+        : { href: primary.url, target: '_blank' })}
       popoverStyle={{ marginTop: 112, marginLeft: 32 }}
     >
       {links.length > 1 &&
@@ -38,7 +47,11 @@ const PlayButton = ({ links }: PlayButtonProps) => {
               key={`play-button-dropdown-item-${i}`}
               buttonType="ghost"
               onPress={() => {
-                Linking.openURL(link.url);
+                if (link.onPress) {
+                  link.onPress();
+                } else {
+                  Linking.openURL(link.url);
+                }
               }}
             >
               {link.svg}
