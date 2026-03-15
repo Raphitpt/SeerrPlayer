@@ -23,6 +23,7 @@ import RequestModal from '@app/components/RequestModal';
 import Slider from '@app/components/Slider';
 import StatusBadge from '@app/components/StatusBadge';
 import Season from '@app/components/TvDetails/Season';
+import JellyfinVideoPlayer from '@app/components/JellyfinVideoPlayer';
 import useDeepLinks from '@app/hooks/useDeepLinks';
 import useJellyfinPlayback from '@app/hooks/useJellyfinPlayback';
 import useLocale from '@app/hooks/useLocale';
@@ -95,6 +96,9 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
   // const [isBlocklistUpdating, setIsBlocklistUpdating] =
   //   useState<boolean>(false);
   // const [showBlocklistModal, setShowBlocklistModal] = useState(false);
+  const [jellyfinStreamUrl, setJellyfinStreamUrl] = useState<string | null>(
+    null
+  );
 
   const {
     data,
@@ -157,10 +161,9 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
       text: getAvailableMediaServerName(),
       url: plexUrl,
       svg: <Play color="#ffffff" />,
-      // For Jellyfin/Emby servers use the dedicated handler which tries the
-      // native app deep link before falling back to the browser.
+      // For Jellyfin/Emby: try native app → in-app player → browser.
       ...(isJellyfinServer && {
-        onPress: () => openInJellyfin(plexUrl),
+        onPress: () => openInJellyfin(plexUrl, setJellyfinStreamUrl),
       }),
     });
   }
@@ -177,7 +180,7 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
       url: plexUrl4k,
       svg: <Play color="#ffffff" />,
       ...(isJellyfinServer && {
-        onPress: () => openInJellyfin(plexUrl4k),
+        onPress: () => openInJellyfin(plexUrl4k, setJellyfinStreamUrl),
       }),
     });
   }
@@ -392,7 +395,13 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
   const TextLinkType = Platform.isTV ? ThemedText : Link;
 
   return (
-    <ScrollView contentContainerClassName="pb-4">
+    <>
+      <JellyfinVideoPlayer
+        streamUrl={jellyfinStreamUrl}
+        title={data.name}
+        onClose={() => setJellyfinStreamUrl(null)}
+      />
+      <ScrollView contentContainerClassName="pb-4">
       {data.backdropPath && (
         <View className="absolute inset-0 -z-10 h-full w-full">
           <CachedImage
@@ -1341,6 +1350,7 @@ const TvDetails = ({ tv }: TvDetailsProps) => {
         hideWhenEmpty
       />
     </ScrollView>
+    </>
   );
 };
 

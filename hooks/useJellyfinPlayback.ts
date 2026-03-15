@@ -14,34 +14,43 @@ import useSettings from './useSettings';
 
 interface JellyfinPlaybackResult {
   /**
-   * Opens the media item in the Jellyfin app (if installed) or falls back
-   * to the browser web URL.
+   * Opens the media item using the best available method:
+   * 1. Native Jellyfin app deep link (if the app is installed)
+   * 2. In-app expo-video player — calls `onPlayInApp(streamUrl)` when
+   *    credentials are stored and the Jellyfin app is not installed.
+   * 3. Browser web URL as last resort.
+   *
+   * @param mediaUrl  The `mediaInfo.mediaUrl` value from the Seerr API.
+   * @param onPlayInApp  Optional callback called with an HLS stream URL when
+   *                     the in-app player should be shown.
    */
-  openInJellyfin: (mediaUrl: string) => Promise<void>;
+  openInJellyfin: (
+    mediaUrl: string,
+    onPlayInApp?: (streamUrl: string) => void
+  ) => Promise<void>;
   /**
-   * Returns an HLS streaming URL that can be passed to a video player.
-   * Returns null if Jellyfin credentials are not available.
+   * Returns an HLS streaming URL for the given Seerr `mediaUrl`.
+   * Returns `null` if Jellyfin credentials are not stored.
    */
   getStreamUrl: (mediaUrl: string) => string | null;
   /**
-   * Whether the current media server is Jellyfin or Emby (Jellyfin-compatible).
+   * Whether the configured media server is Jellyfin or Emby.
    */
   isJellyfinServer: boolean;
   /**
-   * Whether direct Jellyfin credentials (accessToken) are stored in the app.
-   * When true, the app can generate authenticated playback URLs.
+   * Whether a Jellyfin access token is stored (enables in-app playback).
    */
   hasCredentials: boolean;
 }
 
 /**
- * Hook that provides Jellyfin-specific playback utilities.
+ * Hook providing Jellyfin-specific playback utilities.
  *
- * When the configured media server is Jellyfin/Emby and the user has logged in
- * with their Jellyfin credentials, this hook exposes methods to:
- *   - Open a media item directly in the native Jellyfin mobile app
- *   - Generate HLS stream URLs for in-app video playback
- *   - Fall back to opening the Jellyfin web UI in the browser
+ * Resolution order when `openInJellyfin` is called:
+ *   1. Try `jellyfin://openurl` deep link → opens the native Jellyfin app.
+ *   2. If the Jellyfin app is absent but we have a stored access token,
+ *      call `onPlayInApp(streamUrl)` to trigger the in-app video player.
+ *   3. Fall back to opening the Jellyfin web URL in the system browser.
  */
 const useJellyfinPlayback = (): JellyfinPlaybackResult => {
   const settings = useSettings();
@@ -55,49 +64,60 @@ const useJellyfinPlayback = (): JellyfinPlaybackResult => {
   const hasCredentials = Boolean(jellyfin.accessToken && jellyfin.serverUrl);
 
   const openInJellyfin = useCallback(
-    async (mediaUrl: string) => {
+    async (
+      mediaUrl: string,
+      onPlayInApp?: (streamUrl: string) => void
+    ): Promise<void> => {
       if (!mediaUrl) return;
 
       const itemId = parseJellyfinItemId(mediaUrl);
-
-      // Resolve the Jellyfin server URL: prefer stored credentials (which may
-      // use the internal hostname), fall back to parsing from the mediaUrl.
       const serverUrl =
         jellyfin.serverUrl ?? parseJellyfinServerUrl(mediaUrl);
 
-      if (itemId && serverUrl) {
-        // On mobile, try the native Jellyfin app first via deep link.
-        if (Platform.OS === 'ios' || Platform.OS === 'android') {
-          const deepLink = buildJellyfinDeepLink(serverUrl, itemId);
-          const canOpen = await Linking.canOpenURL(deepLink);
-          if (canOpen) {
-            await Linking.openURL(deepLink);
-            return;
-          }
+      // ── Step 1: Try native Jellyfin app deep link ─────────────────────────
+      if (itemId && serverUrl && (Platform.OS === 'ios' || Platform.OS === 'android')) {
+        const deepLink = buildJellyfinDeepLink(serverUrl, itemId);
+        const canOpen = await Linking.canOpenURL(deepLink);
+        if (canOpen) {
+          await Linking.openURL(deepLink);
+          return;
         }
+      }
 
-        // Fall back to the web UI URL in the browser.
-        const webUrl = buildJellyfinWebUrl(serverUrl, itemId);
-        await Linking.openURL(webUrl);
+      // ── Step 2: In-app player via expo-video (requires stored token) ───────
+      if (
+        onPlayInApp &&
+        hasCredentials &&
+        itemId &&
+        jellyfin.serverUrl &&
+        jellyfin.accessToken
+      ) {
+        const streamUrl = buildJellyfinStreamUrl(
+          jellyfin.serverUrl,
+          itemId,
+          jellyfin.accessToken
+        );
+        onPlayInApp(streamUrl);
         return;
       }
 
-      // Last resort: open the original mediaUrl as-is.
-      await Linking.openURL(mediaUrl);
+      // ── Step 3: Browser fallback ───────────────────────────────────────────
+      const webUrl =
+        itemId && serverUrl
+          ? buildJellyfinWebUrl(serverUrl, itemId)
+          : mediaUrl;
+      await Linking.openURL(webUrl);
     },
-    [jellyfin.serverUrl]
+    [hasCredentials, jellyfin.accessToken, jellyfin.serverUrl]
   );
 
   const getStreamUrl = useCallback(
     (mediaUrl: string): string | null => {
       if (!hasCredentials || !mediaUrl) return null;
-
       const itemId = parseJellyfinItemId(mediaUrl);
       const serverUrl =
         jellyfin.serverUrl ?? parseJellyfinServerUrl(mediaUrl);
-
       if (!itemId || !serverUrl || !jellyfin.accessToken) return null;
-
       return buildJellyfinStreamUrl(serverUrl, itemId, jellyfin.accessToken);
     },
     [hasCredentials, jellyfin.accessToken, jellyfin.serverUrl]
